@@ -23,7 +23,7 @@ gravity_compensation: bool = True
 dt: float = 0.002
 
 # Nullspace P gain.
-Kn = np.asarray([10.0, 10.0, 10.0, 10.0, 5.0, 5.0, 5.0])
+Kn = np.asarray([10.0, 10.0, 10.0, 10.0, 5.0, 5.0, 5.0, 5.0, 5.0])
 
 # Maximum allowable joint velocity in rad/s.
 max_angvel = 0.785
@@ -55,9 +55,21 @@ def main() -> None:
         "joint5",
         "joint6",
         "joint7",
+        "finger_joint1",
+        "finger_joint2"
+    ]
+    actuator_names = [
+        "actuator1",
+        "actuator2",
+        "actuator3",
+        "actuator4",
+        "actuator5",
+        "actuator6",
+        "actuator7",
+        "actuator8"
     ]
     dof_ids = np.array([model.joint(name).id for name in joint_names])
-    actuator_ids = np.array([model.actuator(name).id for name in joint_names])
+    actuator_ids = np.array([model.actuator(name).id for name in actuator_names])
 
     # Initial joint configuration saved as a keyframe in the XML file.
     key_name = "home"
@@ -124,7 +136,7 @@ def main() -> None:
             np.clip(q, *model.jnt_range.T, out=q)
 
             # Set the control signal and step the simulation.
-            data.ctrl[actuator_ids] = q[dof_ids]
+            data.ctrl[actuator_ids] = q[dof_ids][:-1]
             mujoco.mj_step(model, data)
 
             viewer.sync()
