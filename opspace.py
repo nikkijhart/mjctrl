@@ -30,10 +30,10 @@ integration_dt: float = 1.0
 
 # Maximum position [m] and orientation [rad] error fed to the controller. Clamping the
 # error keeps a far-away target from commanding violent motions, which effectively caps
-# the end-effector speed at roughly 0.5 * sqrt(impedance) * max_error (about 0.35 m/s
+# the end-effector speed at roughly 0.5 * sqrt(impedance) * max_error (about 0.53 m/s
 # and 1.4 rad/s with the gains above), keeping the joints within the Panda's velocity
 # limits.
-max_pos_error: float = 0.05
+max_pos_error: float = 0.075
 max_ori_error: float = 0.2
 
 # Whether to enable gravity compensation.
