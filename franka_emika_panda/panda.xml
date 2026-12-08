@@ -1,7 +1,9 @@
 <mujoco model="panda">
   <compiler angle="radian" meshdir="assets" autolimits="true"/>
 
-  <option integrator="implicitfast"/>
+  <!-- Actuator group 1 (joint torque actuators) is disabled by default, so the arm is
+       driven by the position actuators in group 0. See the actuator section below. -->
+  <option integrator="implicitfast" actuatorgroupdisable="1"/>
 
   <default>
     <default class="panda">
@@ -265,22 +267,33 @@
   </equality>
 
   <actuator>
-    <general class="panda" name="actuator1" joint="joint1" gainprm="4500" biasprm="0 -4500 -450"/>
-    <general class="panda" name="actuator2" joint="joint2" gainprm="4500" biasprm="0 -4500 -450"
+    <general class="panda" name="actuator1" group="0" joint="joint1" gainprm="4500" biasprm="0 -4500 -450"/>
+    <general class="panda" name="actuator2" group="0" joint="joint2" gainprm="4500" biasprm="0 -4500 -450"
       ctrlrange="-1.7628 1.7628"/>
-    <general class="panda" name="actuator3" joint="joint3" gainprm="3500" biasprm="0 -3500 -350"/>
-    <general class="panda" name="actuator4" joint="joint4" gainprm="3500" biasprm="0 -3500 -350"
+    <general class="panda" name="actuator3" group="0" joint="joint3" gainprm="3500" biasprm="0 -3500 -350"/>
+    <general class="panda" name="actuator4" group="0" joint="joint4" gainprm="3500" biasprm="0 -3500 -350"
       ctrlrange="-3.0718 -0.0698"/>
-    <general class="panda" name="actuator5" joint="joint5" gainprm="2000" biasprm="0 -2000 -200" forcerange="-12 12"/>
-    <general class="panda" name="actuator6" joint="joint6" gainprm="2000" biasprm="0 -2000 -200" forcerange="-12 12"
+    <general class="panda" name="actuator5" group="0" joint="joint5" gainprm="2000" biasprm="0 -2000 -200" forcerange="-12 12"/>
+    <general class="panda" name="actuator6" group="0" joint="joint6" gainprm="2000" biasprm="0 -2000 -200" forcerange="-12 12"
       ctrlrange="-0.0175 3.7525"/>
-    <general class="panda" name="actuator7" joint="joint7" gainprm="2000" biasprm="0 -2000 -200" forcerange="-12 12"/>
+    <general class="panda" name="actuator7" group="0" joint="joint7" gainprm="2000" biasprm="0 -2000 -200" forcerange="-12 12"/>
     <!-- Remap original ctrlrange (0, 0.04) to (0, 255): 0.04 * 100 / 255 = 0.01568627451 -->
-    <general class="panda" name="actuator8" tendon="split" forcerange="-100 100" ctrlrange="0 255"
+    <general class="panda" name="actuator8" group="2" tendon="split" forcerange="-100 100" ctrlrange="0 255"
       gainprm="0.01568627451 0 0" biasprm="0 -100 -10"/>
+    <!-- Joint torque actuators (group 1), e.g. for operational space control. They are
+         disabled by default; to use them, disable group 0 and enable group 1, e.g.
+         model.opt.disableactuator = 1 << 0. The gripper (group 2) stays active either
+         way. ctrlrange matches each joint's torque limit. -->
+    <motor name="torque1" group="1" joint="joint1" ctrlrange="-87 87"/>
+    <motor name="torque2" group="1" joint="joint2" ctrlrange="-87 87"/>
+    <motor name="torque3" group="1" joint="joint3" ctrlrange="-87 87"/>
+    <motor name="torque4" group="1" joint="joint4" ctrlrange="-87 87"/>
+    <motor name="torque5" group="1" joint="joint5" ctrlrange="-12 12"/>
+    <motor name="torque6" group="1" joint="joint6" ctrlrange="-12 12"/>
+    <motor name="torque7" group="1" joint="joint7" ctrlrange="-12 12"/>
   </actuator>
 
   <keyframe>
-    <key name="home" qpos="0 0 0 -1.57079 0 1.57079 -0.7853 0.04 0.04" ctrl="0 0 0 -1.57079 0 1.57079 -0.7853 255"/>
+    <key name="home" qpos="0 0 0 -1.57079 0 1.57079 -0.7853 0.04 0.04" ctrl="0 0 0 -1.57079 0 1.57079 -0.7853 255 0 0 0 0 0 0 0"/>
   </keyframe>
 </mujoco>
