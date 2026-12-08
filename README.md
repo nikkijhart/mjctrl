@@ -16,7 +16,7 @@ pip install "mujoco>=3.1.0"
 |------|-------|-------------|
 |`diffik.py`|![image info](./images/ur5e.gif)|Differential IK on a 6-DOF UR5e.|
 |`diffik_nullspace.py`|![image info](./images/panda.gif)|Differential IK with nullspace control on a 7-DoF Panda.|
-|`opspace.py`|![image info](./images/iiwa.gif)|Operational space control on a 7-DOF KUKA iiwa14.|
+|`opspace.py`|![image info](./images/iiwa.gif)|Operational space control on a 7-DoF Panda with hand, using the torque actuators in `panda.xml`. (Video shows the earlier KUKA iiwa14 version.)|
 
 ## Acknowledgements
 

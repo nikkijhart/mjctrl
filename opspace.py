@@ -3,12 +3,15 @@ import mujoco.viewer
 import numpy as np
 import time
 
-# Cartesian impedance control gains.
-impedance_pos = np.asarray([100.0, 100.0, 100.0])  # [N/m]
-impedance_ori = np.asarray([50.0, 50.0, 50.0])  # [Nm/rad]
+# Cartesian impedance control gains. These are multiplied by the task-space inertia
+# matrix, so they act like acceleration gains: the closed-loop natural frequency is
+# sqrt(gain) rad/s.
+impedance_pos = np.asarray([200.0, 200.0, 200.0])  # [N/m]
+impedance_ori = np.asarray([200.0, 200.0, 200.0])  # [Nm/rad]
 
-# Joint impedance control gains.
-Kp_null = np.asarray([75.0, 75.0, 50.0, 50.0, 40.0, 25.0, 25.0])
+# Joint impedance control gains for the nullspace task. These are joint torques per
+# radian, so the wrist gains are kept low to respect the Panda's 12 Nm wrist limits.
+Kp_null = np.asarray([50.0, 50.0, 50.0, 50.0, 10.0, 10.0, 10.0])
 
 # Damping ratio for both Cartesian and joint impedance control.
 damping_ratio = 1.0
@@ -25,6 +28,14 @@ Kori: float = 0.95
 # Integration timestep in seconds.
 integration_dt: float = 1.0
 
+# Maximum position [m] and orientation [rad] error fed to the controller. Clamping the
+# error keeps a far-away target from commanding violent motions, which effectively caps
+# the end-effector speed at roughly 0.5 * sqrt(impedance) * max_error (about 0.35 m/s
+# and 1.4 rad/s with the gains above), keeping the joints within the Panda's velocity
+# limits.
+max_pos_error: float = 0.05
+max_ori_error: float = 0.2
+
 # Whether to enable gravity compensation.
 gravity_compensation: bool = True
 
@@ -36,7 +47,7 @@ def main() -> None:
     assert mujoco.__version__ >= "3.1.0", "Please upgrade to mujoco 3.1.0 or later."
 
     # Load the model and data.
-    model = mujoco.MjModel.from_xml_path("kuka_iiwa_14/scene.xml")
+    model = mujoco.MjModel.from_xml_path("franka_emika_panda/scene.xml")
     data = mujoco.MjData(model)
 
     model.opt.timestep = dt
@@ -52,9 +63,9 @@ def main() -> None:
     site_name = "attachment_site"
     site_id = model.site(site_name).id
 
-    # Get the dof and actuator ids for the joints we wish to control. These are copied
-    # from the XML file. Feel free to comment out some joints to see the effect on
-    # the controller.
+    # Get the dof and torque actuator ids for the arm joints we wish to control. These
+    # are copied from the XML file. The Panda also has two finger joints driven by a
+    # single gripper actuator, which is not part of the operational space controller.
     joint_names = [
         "joint1",
         "joint2",
@@ -64,13 +75,31 @@ def main() -> None:
         "joint6",
         "joint7",
     ]
-    dof_ids = np.array([model.joint(name).id for name in joint_names])
-    actuator_ids = np.array([model.actuator(name).id for name in joint_names])
+    actuator_names = [
+        "torque1",
+        "torque2",
+        "torque3",
+        "torque4",
+        "torque5",
+        "torque6",
+        "torque7",
+    ]
+    joint_ids = np.array([model.joint(name).id for name in joint_names])
+    dof_ids = model.jnt_dofadr[joint_ids]
+    qpos_ids = model.jnt_qposadr[joint_ids]
+    actuator_ids = np.array([model.actuator(name).id for name in actuator_names])
 
-    # Initial joint configuration saved as a keyframe in the XML file.
+    # The Panda model has two sets of arm actuators: position actuators (group 0,
+    # enabled by default) and joint torque actuators (group 1, disabled by default).
+    # Operational space control commands joint torques, so disable group 0 and enable
+    # group 1. The gripper actuator (group 2) stays enabled.
+    model.opt.disableactuator = 1 << 0
+
+    # Initial joint configuration saved as a keyframe in the XML file. The keyframe
+    # also sets the gripper actuator, which keeps the hand open.
     key_name = "home"
     key_id = model.key(key_name).id
-    q0 = model.key(key_name).qpos
+    q0 = model.key(key_name).qpos[qpos_ids]
 
     # Mocap body we will control with our mouse.
     mocap_name = "target"
@@ -84,6 +113,7 @@ def main() -> None:
     error_quat = np.zeros(4)
     M_inv = np.zeros((model.nv, model.nv))
     Mx = np.zeros((6, 6))
+    eye = np.eye(len(dof_ids))
 
     with mujoco.viewer.launch_passive(
         model=model,
@@ -111,32 +141,45 @@ def main() -> None:
             mujoco.mju_quat2Vel(twist[3:], error_quat, 1.0)
             twist[3:] *= Kori / integration_dt
 
-            # Jacobian.
-            mujoco.mj_jacSite(model, data, jac[:3], jac[3:], site_id)
+            # Clamp the position and orientation errors.
+            pos_norm = np.linalg.norm(twist[:3])
+            if pos_norm > max_pos_error:
+                twist[:3] *= max_pos_error / pos_norm
+            ori_norm = np.linalg.norm(twist[3:])
+            if ori_norm > max_ori_error:
+                twist[3:] *= max_ori_error / ori_norm
 
-            # Compute the task-space inertia matrix.
+            # Jacobian, restricted to the arm joints. The finger joints do not move
+            # the attachment site, so their columns are zero anyway.
+            mujoco.mj_jacSite(model, data, jac[:3], jac[3:], site_id)
+            J = jac[:, dof_ids]
+
+            # Compute the task-space inertia matrix. Since the finger columns of the
+            # Jacobian are zero, only the arm block of the inverse mass matrix matters.
             mujoco.mj_solveM(model, data, M_inv, np.eye(model.nv))
-            Mx_inv = jac @ M_inv @ jac.T
+            M_inv_arm = M_inv[np.ix_(dof_ids, dof_ids)]
+            Mx_inv = J @ M_inv_arm @ J.T
             if abs(np.linalg.det(Mx_inv)) >= 1e-2:
                 Mx = np.linalg.inv(Mx_inv)
             else:
                 Mx = np.linalg.pinv(Mx_inv, rcond=1e-2)
 
             # Compute generalized forces.
-            tau = jac.T @ Mx @ (Kp * twist - Kd * (jac @ data.qvel[dof_ids]))
+            dq = data.qvel[dof_ids]
+            tau = J.T @ Mx @ (Kp * twist - Kd * (J @ dq))
 
             # Add joint task in nullspace.
-            Jbar = M_inv @ jac.T @ Mx
-            ddq = Kp_null * (q0 - data.qpos[dof_ids]) - Kd_null * data.qvel[dof_ids]
-            tau += (np.eye(model.nv) - jac.T @ Jbar.T) @ ddq
+            Jbar = M_inv_arm @ J.T @ Mx
+            ddq = Kp_null * (q0 - data.qpos[qpos_ids]) - Kd_null * dq
+            tau += (eye - J.T @ Jbar.T) @ ddq
 
             # Add gravity compensation.
             if gravity_compensation:
                 tau += data.qfrc_bias[dof_ids]
 
             # Set the control signal and step the simulation.
-            np.clip(tau, *model.actuator_ctrlrange.T, out=tau)
-            data.ctrl[actuator_ids] = tau[actuator_ids]
+            np.clip(tau, *model.actuator_ctrlrange[actuator_ids].T, out=tau)
+            data.ctrl[actuator_ids] = tau
             mujoco.mj_step(model, data)
 
             viewer.sync()
